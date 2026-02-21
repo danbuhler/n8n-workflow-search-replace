@@ -1,28 +1,15 @@
-# N8N LLM Workflow Bulk Updater
+# N8N Workflow Bulk Search & Replace
 
-With the rapid pace of AI evolution, new language models are being released at an unprecedented rate. A common challenge for automation enthusiasts and businesses is: what happens when you have a large number of workflows or automations configured with one model, and you want to update them to use its successor?
-
-This script was created to solve exactly that problem. When OpenAI recently released GPT-5 Mini, I found myself needing to update dozens of N8N workflows that were still using GPT-4.1 Mini. Rather than manually editing each workflow, this Python script programmatically updates model references by interacting directly with the N8N API.
-
-The script performs bulk updates across all your N8N workflows, automatically finding and replacing old OpenRouter model IDs with newer ones - saving hours of manual work and ensuring consistency across your automation infrastructure.
+A command-line tool that performs bulk find-and-replace operations across all workflows in an N8N instance. Useful for updating model IDs, API endpoints, URLs, or any other string values that appear in workflow JSON.
 
 ## Features
 
-- **Bulk Model Updates**: Updates multiple OpenRouter model IDs across all workflows
+- **Arbitrary Search & Replace**: Find and replace any string across all workflows
+- **Multiple Replacements**: Many-to-one or paired find/replace in a single run
 - **Dry Run Mode**: Preview changes before applying (default)
 - **Cloudflare Support**: Works with N8N instances behind Cloudflare Access
 - **Rich Console Output**: Beautiful progress tracking and reporting
 - **Safe Operations**: Confirmation prompts and error handling
-
-## Model Replacement
-
-Replaces these OpenRouter model IDs:
-- `openai/gpt-3.5-turbo`
-- `openai/gpt-4o-mini`
-- `openai/gpt-4.1-mini`
-- `openai/gpt-4.1-nano`
-
-With: `openai/gpt-5-mini`
 
 ## Quick Start
 
@@ -39,17 +26,20 @@ cp .env.example .env
 # Edit .env with your N8N details
 ```
 
-3. Run (dry run first):
+3. Run:
 ```bash
-python bulk_updater.py          # Preview changes
-python bulk_updater.py --live   # Apply changes
+# Preview changes (dry run)
+python bulk_updater.py --find "old-string" --replace "new-string"
+
+# Apply changes
+python bulk_updater.py --find "old-string" --replace "new-string" --live
 ```
 
 ## Configuration
 
 ### Environment Variables
 
-Create a `.env` file with the following required variables:
+Create a `.env` file with the following variables:
 
 ```env
 # N8N API Configuration
@@ -59,9 +49,6 @@ N8N_BASE_URL=your_n8n_instance_url_here
 # Cloudflare Access Headers (if using Cloudflare authentication)
 CF_ACCESS_CLIENT_ID=your_cf_client_id_here
 CF_ACCESS_CLIENT_SECRET=your_cf_client_secret_here
-
-# Model Configuration
-NEW_MODEL_ID=openai/gpt-5-mini
 ```
 
 ### Getting Your N8N API Key
@@ -75,54 +62,63 @@ NEW_MODEL_ID=openai/gpt-5-mini
 
 ## Usage Examples
 
-### Preview Changes (Dry Run)
+### Single replacement
 ```bash
-python bulk_updater.py
+python bulk_updater.py --find "openai/gpt-4o-mini" --replace "openai/gpt-5-mini"
 ```
 
-**Sample Output:**
+### Many-to-one (multiple finds, one replacement)
+```bash
+python bulk_updater.py \
+  --find "openai/gpt-3.5-turbo" \
+  --find "openai/gpt-4o-mini" \
+  --find "openai/gpt-4.1-mini" \
+  --replace "openai/gpt-5-mini"
 ```
-🚀 Starting bulk update: openai/gpt-3.5-turbo, openai/gpt-4o-mini, openai/gpt-4.1-mini, openai/gpt-4.1-nano → openai/gpt-5-mini
+
+### Paired replacements (each find gets its own replace)
+```bash
+python bulk_updater.py \
+  --find "old-api.example.com" --replace "new-api.example.com" \
+  --find "v1/endpoint" --replace "v2/endpoint" \
+  --live
+```
+
+### Sample Output (dry run)
+```
+🚀 Starting bulk search & replace:
+   openai/gpt-4o-mini → openai/gpt-5-mini
 📍 Target instance: https://n8n.example.com
+🔍 Running in DRY RUN mode - no changes will be made
 ✅ Successfully connected to N8N API
 📋 Found 86 workflows
 
-                 Workflows to Update                  
-┏━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━┓
-┃ Name         ┃ ID           ┃ Active ┃ Models Found┃
-┡━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━┩
-│ My Workflow  │ abc123...    │ Yes    │ openai/gpt… │
-└──────────────┴──────────────┴────────┴─────────────┘
+                 Workflows to Update
+┏━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Name         ┃ ID           ┃ Active ┃ Matches Found ┃
+┡━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ My Workflow  │ abc123...    │ Yes    │ openai/gpt-…  │
+└──────────────┴──────────────┴────────┴───────────────┘
 
 📊 Found 1 workflows to update
 🔍 DRY RUN COMPLETE - Use --live to apply changes
-```
-
-### Apply Changes
-```bash
-python bulk_updater.py --live
-```
-
-### Override Target Model
-```bash
-python bulk_updater.py --new-model "openai/gpt-4o" --live
 ```
 
 ## How It Works
 
 1. **Connects** to your N8N instance using the API key
 2. **Fetches** all workflows from your instance
-3. **Scans** each workflow for old OpenRouter model IDs
-4. **Replaces** found model IDs with the new target model
+3. **Scans** each workflow JSON for the search strings
+4. **Replaces** found strings with their replacements
 5. **Updates** workflows back to N8N with minimal required fields
 
-The script performs a simple find-and-replace operation on the workflow JSON, ensuring all references to old models are updated to the new one.
+The script performs find-and-replace on the serialized workflow JSON, ensuring all occurrences are updated.
 
 ## Troubleshooting
 
 ### 401 Unauthorized Error
 - **Cause**: Invalid or missing N8N API key
-- **Solution**: 
+- **Solution**:
   1. Verify your API key is correct in `.env`
   2. Ensure the API key hasn't expired
   3. Check that you have proper permissions in N8N
@@ -139,8 +135,8 @@ The script performs a simple find-and-replace operation on the workflow JSON, en
 - **Solution**: This is usually handled automatically by the script's payload formatting
 
 ### No Workflows Found
-- **Cause**: No workflows contain the target model IDs
-- **Solution**: This is normal if you've already updated all workflows or don't use the specified models
+- **Cause**: No workflows contain the search strings
+- **Solution**: Verify your `--find` values match exactly what appears in the workflow JSON
 
 ## Security Notes
 
@@ -153,13 +149,10 @@ The script performs a simple find-and-replace operation on the workflow JSON, en
 ```
 N8N-LLM-Workflow-Bulk-Updater/
 ├── bulk_updater.py          # Main script
+├── test_connection.py       # Connection test utility
 ├── requirements.txt         # Python dependencies
-├── .env.example            # Environment template
-├── .env                    # Your secrets (gitignored)
-├── .gitignore             # Git ignore rules
-├── model-replacement.md    # Model mapping documentation
-├── README.md              # This file
-└── private/               # Private files (gitignored)
-    └── secrets/
-        └── secrets.txt
+├── .env.example             # Environment template
+├── .env                     # Your secrets (gitignored)
+├── .gitignore               # Git ignore rules
+└── README.md                # This file
 ```
