@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-N8N Workflow Bulk Search & Replace
+N8N Workflow Search & Replace
 
 Connects to an N8N instance and performs bulk find-and-replace operations
-across all workflows. Useful for updating model IDs, API endpoints, URLs,
-or any other string values that appear in workflow JSON.
+across all workflows. Useful for updating API endpoints, URLs, config values,
+or any other string that appears in workflow JSON.
 """
 
 import os
+import sys
 import json
 import argparse
 import requests
@@ -24,21 +25,22 @@ load_dotenv()
 console = Console()
 
 class N8NWorkflowUpdater:
-    def __init__(self, find_strings: List[str], replace_strings: List[str]):
+    def __init__(self, find_strings: List[str] = None, replace_strings: List[str] = None):
         self.api_key = os.getenv('N8N_API_KEY')
         self.base_url = os.getenv('N8N_BASE_URL')
-        self.cf_client_id = os.getenv('CF_ACCESS_CLIENT_ID')
-        self.cf_client_secret = os.getenv('CF_ACCESS_CLIENT_SECRET')
 
-        # Build replacement pairs
-        if len(replace_strings) == 1:
-            # Many-to-one: all find strings map to the single replace string
-            self.replacements = [(f, replace_strings[0]) for f in find_strings]
+        # Build replacement pairs (only when doing search & replace)
+        if find_strings and replace_strings:
+            if len(replace_strings) == 1:
+                # Many-to-one: all find strings map to the single replace string
+                self.replacements = [(f, replace_strings[0]) for f in find_strings]
+            else:
+                # Paired: each find string maps to its corresponding replace string
+                self.replacements = list(zip(find_strings, replace_strings))
+            self.find_strings = find_strings
         else:
-            # Paired: each find string maps to its corresponding replace string
-            self.replacements = list(zip(find_strings, replace_strings))
-
-        self.find_strings = find_strings
+            self.replacements = []
+            self.find_strings = []
 
         if not self.api_key or not self.base_url:
             raise ValueError("N8N_API_KEY and N8N_BASE_URL must be set in .env file")
@@ -50,23 +52,14 @@ class N8NWorkflowUpdater:
             self.base_url = f"{self.base_url.rstrip('/')}/api/v1"
 
     def _get_headers(self) -> Dict[str, str]:
-        """Get headers for API requests including Cloudflare access if configured."""
-        headers = {
+        """Get headers for N8N API requests."""
+        return {
             'X-N8N-API-KEY': self.api_key,
             'Content-Type': 'application/json'
         }
 
-        # Add Cloudflare headers if configured
-        if self.cf_client_id and self.cf_client_secret:
-            headers.update({
-                'CF-Access-Client-Id': self.cf_client_id,
-                'CF-Access-Client-Secret': self.cf_client_secret
-            })
-
-        return headers
-
     def test_connection(self) -> bool:
-        """Test connection to N8N API."""
+        """Test connection to N8N API and report workflow count."""
         try:
             response = requests.get(
                 f"{self.base_url}/workflows",
@@ -74,10 +67,13 @@ class N8NWorkflowUpdater:
                 timeout=10
             )
             response.raise_for_status()
-            console.print("✅ Successfully connected to N8N API", style="green")
+            workflows = response.json().get('data', [])
+            console.print(f"[green]✅ Successfully connected to N8N API[/green]")
+            console.print(f"📍 Instance: {self.base_url.replace('/api/v1', '')}")
+            console.print(f"📋 Workflows: {len(workflows)}")
             return True
         except requests.exceptions.RequestException as e:
-            console.print(f"❌ Failed to connect to N8N API: {e}", style="red")
+            console.print(f"[red]❌ Failed to connect to N8N API: {e}[/red]")
             return False
 
     def get_all_workflows(self) -> List[Dict[str, Any]]:
@@ -222,8 +218,8 @@ class N8NWorkflowUpdater:
 
         # Summary
         console.print(f"\n📊 Update Summary:")
-        console.print(f"✅ Successfully updated: {updated_count}")
-        console.print(f"❌ Failed to update: {failed_count}")
+        console.print(f"✅ Successfully updated: {updated_count}", style="green")
+        console.print(f"❌ Failed to update: {failed_count}", style="red")
 
         if updated_count > 0:
             console.print(f"🎉 Bulk update completed! Updated {updated_count} workflows.", style="green")
@@ -231,23 +227,27 @@ class N8NWorkflowUpdater:
 def main():
     """Main entry point."""
     parser = argparse.ArgumentParser(
-        description="N8N Workflow Bulk Search & Replace - Find and replace strings across all N8N workflows",
+        description="N8N Workflow Search & Replace - Find and replace strings across all N8N workflows",
         epilog="Examples:\n"
-               "  %(prog)s --find 'old-model' --replace 'new-model'\n"
+               "  %(prog)s --test\n"
+               "  %(prog)s --find 'api.old.com' --replace 'api.new.com'\n"
                "  %(prog)s --find 'old1' --find 'old2' --replace 'new'\n"
                "  %(prog)s --find 'old1' --replace 'new1' --find 'old2' --replace 'new2' --live\n",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
+        '--test',
+        action='store_true',
+        help='Test connectivity to N8N and report workflow count, then exit'
+    )
+    parser.add_argument(
         '--find',
         action='append',
-        required=True,
         help='String to search for (repeatable for multiple search strings)'
     )
     parser.add_argument(
         '--replace',
         action='append',
-        required=True,
         help='Replacement string (one for all finds, or one per find)'
     )
     parser.add_argument(
@@ -257,6 +257,19 @@ def main():
     )
 
     args = parser.parse_args()
+
+    # --test mode: just test connectivity and exit
+    if args.test:
+        try:
+            updater = N8NWorkflowUpdater()
+            sys.exit(0 if updater.test_connection() else 1)
+        except Exception as e:
+            console.print(f"❌ Error: {e}", style="red")
+            sys.exit(1)
+
+    # For search & replace, --find and --replace are required
+    if not args.find or not args.replace:
+        parser.error("--find and --replace are required (or use --test)")
 
     # Validate find/replace counts
     if len(args.replace) != 1 and len(args.replace) != len(args.find):
@@ -270,7 +283,7 @@ def main():
         updater = N8NWorkflowUpdater(args.find, args.replace)
         updater.run(dry_run=not args.live)
     except Exception as e:
-        console.print(f"❌ Error: {e}", style="red")
+        console.print(f"Error: {e}", style="red")
         return 1
 
     return 0

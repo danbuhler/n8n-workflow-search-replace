@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "n8n-workflow-search-replace"
+version = "1.0.0"
+description = "Bulk find-and-replace across all workflows in an n8n instance"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+    "rich>=13.7.0",
+]
+
+[project.scripts]
+n8n-search-replace = "n8n_search_replace:main"
